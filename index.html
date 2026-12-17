@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Please Don't Patch Me v2</title>
+<meta name="claude:search" content="An interactive web experience about a plant living in a pavement crack, shown as a slowly turning 3D particle network on a soft grey glass interface. Visitors wipe a frosted layer with the mouse to reveal three terms, choose to seal or preserve the crack, then wipe again to see the trace their choice left. Minimal light typography, pill buttons, glass dialogs and warm amber glow.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* ===== 颜色。按钮颜色来自交互说明的状态清单 ===== */
+:root{color-scheme:light;--ink:#1c1c1a;--muted:#75736d;--amber:#d98a1c;--glow:#ffb347;
+  --mint:#A8D8B9;--green:#2C4C3E;--press:#1E362B}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;min-height:100vh;color:var(--ink);font:16px/1.5 'Inter Tight',Inter,system-ui,sans-serif;overflow-x:clip;
+  background:radial-gradient(120% 90% at 50% 38%,#efeeea 0%,#d3d2cd 55%,#a9a8a3 100%)}
+body::after{content:'';position:fixed;left:50%;bottom:-18vh;width:70vw;height:36vh;transform:translateX(-50%);pointer-events:none;
+  background:radial-gradient(closest-side,rgba(255,179,71,.35),rgba(255,179,71,0));z-index:-1}
+.mono,.nav,.eyebrow,.prompt,.status,.count,.tag,.note,.foot,.dlg-tag,.dlg-sys,.left,.link,.term h3,.snd,.record figcaption{font-family:'JetBrains Mono',ui-monospace,Menlo,monospace}
+
+/* ===== 玻璃窗口 ===== */
+.frame{position:relative;margin:20px auto;width:min(1240px,calc(100% - 32px));height:calc(100vh - 40px);min-height:640px;border-radius:24px;
+  background:linear-gradient(180deg,rgba(255,255,255,.42),rgba(255,255,255,.12));border:1px solid rgba(255,255,255,.7);
+  box-shadow:0 40px 90px -40px rgba(40,36,24,.55),inset 0 1px 0 rgba(255,255,255,.8);
+  -webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);display:grid;grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden}
+.nav{display:flex;align-items:center;gap:20px;padding:16px 24px;font-size:12px}
+.logo{font-weight:700;letter-spacing:.02em}
+.logo i{font-style:normal;color:var(--amber)}
+.phases{margin:0 auto;display:flex;gap:26px;color:var(--muted)}
+.phases span{position:relative;padding-bottom:4px}
+.phases span.on{color:var(--ink)}
+.phases span.on::after{content:'';position:absolute;left:0;right:0;bottom:-2px;height:1px;background:var(--amber)}
+.snd{font-size:11px;color:var(--ink);background:rgba(255,255,255,.45);border:1px solid rgba(255,255,255,.9);border-radius:999px;padding:6px 14px;min-height:34px;cursor:pointer}
+.snd[aria-pressed=true]{background:var(--ink);color:#f4f3ef;border-color:var(--ink)}
+
+.stage{position:relative;min-height:0}
+.viz{position:absolute;inset:0}
+.viz canvas{position:absolute}
+#obj{inset:0;width:100%;height:100%}
+#frost{touch-action:none}
+.viz.rub #frost{cursor:none}
+.tags{position:absolute;inset:0;pointer-events:none}
+.tag{position:absolute;transform:translate(-8px,-50%);font-size:11px;font-weight:500;letter-spacing:.03em;text-transform:uppercase;white-space:nowrap;
+  background:rgba(255,255,255,.72);border:1px solid rgba(255,255,255,.95);border-radius:999px;padding:6px 12px 6px 22px;
+  box-shadow:0 8px 24px -12px rgba(0,0,0,.35);opacity:0;animation:tagIn .5s forwards}
+.tag::before{content:'';position:absolute;left:9px;top:50%;width:6px;height:6px;margin-top:-3px;border-radius:50%;background:var(--amber);box-shadow:0 0 8px var(--glow)}
+.tag.dark{background:rgba(28,28,26,.85);color:#f4f3ef;border-color:rgba(28,28,26,.9)}
+.tag.warn::before{background:#ffd400;box-shadow:none}
+@keyframes tagIn{from{opacity:0;transform:translate(-8px,-30%)}to{opacity:1;transform:translate(-8px,-50%)}}
+.note{position:absolute;transform:translate(-50%,-50%);text-align:center;font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;pointer-events:none}
+.note b{display:block;color:var(--ink);font-size:13px;font-weight:700}
+.ring{position:absolute;left:0;top:0;border:1px solid rgba(28,28,26,.55);border-radius:50%;pointer-events:none;opacity:0;transition:opacity .2s;z-index:4;
+  box-shadow:0 0 0 1px rgba(255,255,255,.5) inset}
+.ring.on{opacity:1}
+.hint{position:absolute;transform:translate(-50%,-50%);pointer-events:none;opacity:0;transition:opacity .3s;text-align:center;z-index:4}
+.hint.on{opacity:1}
+.hint i{display:block;width:44px;height:44px;margin:auto;border:1px solid var(--ink);border-radius:50%;animation:wipe 1.4s ease-in-out infinite}
+.hint span{display:inline-block;margin-top:8px;font:500 11px 'JetBrains Mono',monospace;letter-spacing:.06em;background:rgba(28,28,26,.85);color:#f4f3ef;border-radius:999px;padding:4px 10px}
+@keyframes wipe{0%,100%{transform:translateX(-36px)}50%{transform:translateX(36px)}}
+.pulse{animation:pulse .8s 2}
+@keyframes pulse{50%{box-shadow:0 0 0 6px rgba(255,179,71,.7)}}
+
+/* ===== 左侧文字 ===== */
+.panel{position:absolute;left:clamp(20px,4vw,56px);top:50%;transform:translateY(-50%);width:min(400px,36%);z-index:3}
+.panel.enter>*{animation:up .5s both}
+.panel.enter>*:nth-child(2){animation-delay:.05s}.panel.enter>*:nth-child(3){animation-delay:.1s}.panel.enter>*:nth-child(n+4){animation-delay:.15s}
+@keyframes up{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+.panel h1:focus{outline:none}
+.eyebrow{font-size:11px;font-weight:500;color:var(--muted);text-transform:uppercase;letter-spacing:.08em;margin:0 0 16px}
+h1{font-weight:300;font-size:clamp(30px,3.4vw,46px);line-height:1.04;letter-spacing:-.02em;text-transform:uppercase;margin:0 0 18px}
+.lead{font-size:16px;color:#3d3c38;margin:0 0 18px}
+.prompt{font-size:11px;font-weight:500;color:var(--muted);text-transform:uppercase;letter-spacing:.08em;margin:22px 0 10px}
+.row{display:flex;flex-wrap:wrap;gap:10px 12px;margin-top:12px}
+.term{border-top:1px solid rgba(28,28,26,.14);padding:10px 0}
+.term h3{font-size:11px;font-weight:700;letter-spacing:.06em;margin:0 0 3px;color:var(--amber)}
+.term p{margin:0;font-size:15px}
+.left{border:1px dashed rgba(28,28,26,.25);border-radius:12px;padding:10px 12px;font-size:11px;color:var(--muted);margin:10px 0 0}
+.left p{margin:0}
+.count{font-size:11px;color:#8a8882;margin:12px 0 0;letter-spacing:.04em}
+.count b{display:inline-block;color:#8a8882}
+.count b.on,.count.done b{color:var(--green)}
+.count.pop b{animation:pop .35s}
+@keyframes pop{50%{transform:scale(1.4)}}
+.status{display:inline-block;border-radius:999px;padding:8px 14px;font-size:11px;font-weight:500;letter-spacing:.04em;text-transform:uppercase;margin:0 0 16px;background:rgba(28,28,26,.08);color:#4a4945}
+.status.on{background:rgba(255,179,71,.25);color:#6b4410}
+.verdict{font-size:18px;font-weight:500;margin:0 0 4px;color:var(--green)}
+
+/* ===== 按钮：默认 / 悬停 / 按下 / 禁用 / 键盘选中 ===== */
+.btn{min-height:46px;padding:0 24px;font:500 15px 'Inter Tight',Inter,system-ui,sans-serif;border:1px solid;border-radius:999px;cursor:pointer;transition:background .15s,color .15s,border-color .15s}
+.pri{background:var(--mint);border-color:var(--mint);color:var(--green)}
+.pri:hover{background:var(--green);border-color:var(--green);color:#fff}
+.pri:active{background:var(--press);border-color:var(--press);color:#fff}
+.sec{background:rgba(255,255,255,.6);border-color:var(--green);color:var(--green)}
+.sec:hover{background:var(--mint)}
+.sec:active{background:#93c7a6}
+.btn:disabled,.btn:disabled:hover{background:#E0E0E0;border-color:#E0E0E0;color:#8a8a8a;cursor:not-allowed}
+.btn:focus-visible,.snd:focus-visible,.link:focus-visible,#frost:focus-visible{outline:2px solid var(--green);outline-offset:3px}
+.link{background:none;border:0;padding:8px 0;margin-top:8px;font-size:11px;color:#8a8882;text-decoration:underline;cursor:pointer;min-height:36px}
+
+/* ===== 现场照片小卡片 ===== */
+.record{position:absolute;right:24px;bottom:16px;width:112px;margin:0;z-index:3;background:rgba(255,255,255,.45);border:1px solid rgba(255,255,255,.9);border-radius:14px;padding:6px}
+.record[hidden]{display:none}
+.record img{display:block;width:100%;aspect-ratio:420/450;object-fit:cover;border-radius:9px;filter:saturate(.85)}
+.record figcaption{font-size:9px;letter-spacing:.06em;color:var(--muted);padding:5px 2px 1px;text-transform:uppercase}
+
+.foot{display:flex;align-items:center;gap:20px;padding:12px 24px 16px;font-size:11px;color:#5f5d58}
+.ticks{flex:1;display:flex;gap:6px;max-width:280px;margin:0 auto}
+.ticks i{flex:1;height:2px;border-radius:2px;background:rgba(28,28,26,.14);transition:background .3s}
+.ticks i.on{background:var(--ink)}
+
+/* ===== 弹窗：0.3 秒滑入，0.2 秒淡出 ===== */
+.modal{position:fixed;inset:0;background:rgba(60,58,52,.28);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);display:grid;place-items:center;padding:16px;opacity:0;transition:opacity .2s;z-index:10}
+.modal[hidden]{display:none}
+.modal.open{opacity:1}
+.dlg{width:min(560px,100%);border-radius:24px;background:rgba(250,249,246,.86);border:1px solid #fff;box-shadow:0 40px 80px -30px rgba(0,0,0,.45);transform:translateY(24px) scale(.98);transition:transform .3s ease-out;padding:24px 28px 26px}
+.modal.open .dlg{transform:none}
+.dlg-tag{margin:0 0 14px;font-size:11px;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--amber)}
+.dlg h2{font-weight:300;font-size:clamp(26px,4vw,34px);line-height:1.08;letter-spacing:-.02em;margin:0 0 12px;text-transform:uppercase}
+.dlg>p{margin:0;font-size:16px;color:#3d3c38}
+.dlg>.dlg-sys{font-size:10px;color:var(--muted);letter-spacing:.06em;margin:14px 0 14px}
+
+@media(max-width:760px){
+  .frame{height:auto;min-height:0;margin:12px auto;width:calc(100% - 20px);border-radius:20px}
+  .phases{display:none}
+  .stage{display:flex;flex-direction:column}
+  .viz{position:relative;height:min(92vw,460px)}
+  .panel{position:static;transform:none;width:auto;padding:4px 20px 20px}
+  .record{width:78px;right:auto;left:12px;bottom:auto;top:8px}
+  .logo{margin-right:auto}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="frame">
+  <nav class="nav" aria-label="Progress">
+    <span class="logo">CRACK<i>//</i>CONSENT</span>
+    <div class="phases" id="phases"><span>Request</span><span>Terms</span><span>Decision</span><span>Trace</span></div>
+    <button class="snd" id="sound" aria-pressed="false">Sound off</button>
+  </nav>
+
+  <div class="stage" id="main">
+    <div class="viz" id="viz">
+      <canvas id="obj" aria-hidden="true"></canvas>
+      <canvas id="frost" tabindex="0" aria-label="Frosted surface. Drag to wipe it, or press Enter to lift the next layer."></canvas>
+      <div class="tags" id="tags"></div>
+      <div class="ring" id="ring"></div>
+      <div class="hint" id="hint" aria-hidden="true"><i></i><span>DRAG TO WIPE</span></div>
+    </div>
+    <section class="panel" id="panel" aria-live="polite"></section>
+    <figure class="record"><img id="photo" alt="Field photograph of a young plant growing out of a pavement crack"><figcaption>Field record 001</figcaption></figure>
+  </div>
+
+  <footer class="foot"><span>Please don't patch me.</span><div class="ticks" id="ticks"></div><span id="stage-no">01 / 08</span></footer>
+</div>
+
+<div class="modal" id="modal" hidden>
+  <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="m-title">
+    <p class="dlg-tag" id="m-tag"></p>
+    <h2 id="m-title"></h2>
+    <p id="m-text"></p>
+    <p class="dlg-sys">CRACK//CONSENT · SPECULATIVE SYSTEM</p>
+    <div class="row"><button class="btn pri" id="m-pri"></button><button class="btn sec" id="m-sec"></button></div>
+    <button class="link" id="m-link" hidden></button>
+  </div>
+</div>
+
+<script>
+{
+/* =====================================================================
+   可以直接改的设置
+   ===================================================================== */
+const CONFIG = {
+  photo: 'assets/site-001.jpg',   // 现场照片：换成原图时只改这里
+  brush: 40, brushTouch: 30,       // 笔刷大小（像素）
+  revealAt: 0.8,                   // 一层擦开多少算揭开（0.8 = 80%）
+  traceRevealAt: 0.6,              // 结果页擦开多少算看到痕迹
+  fadeMs: 500,                     // 揭开后剩下的磨砂层淡出用多久（毫秒）
+  idleHintMs: 5000,                // 多久没动作出现提示
+  reflectionMs: 5000,              // 在 07 / 08 停留多久弹出反思弹窗
+  particles: 520                   // 粒子数量，电脑慢可以调小
+};
+// 三条条款（A / B / C 三层）。02、03 的 long 是占位文字，等组员写好替换。
+const TERMS = [
+  {label: '01 / Roots', short: 'The opening offers growing space.',
+   long: 'The gap gives roots space to grow. Sealing may change the conditions that support this plant.'},
+  {label: '02 / Water', short: 'Rain and moisture may reach the crevice.',
+   long: 'Rain collects in the crack and soaks down to the soil. A patch would send it to the drain instead.'},
+  {label: '03 / Other occupants', short: 'The gap may shelter other small organisms.',
+   long: 'Ants, moss and seeds use the same gap. Nobody asked them either.'}
+];
+
+/* ===================================================================== */
+const $ = s => document.querySelector(s);
+const viz = $('#viz'), obj = $('#obj'), frost = $('#frost'), tags = $('#tags'), ring = $('#ring'), hint = $('#hint'),
+      panel = $('#panel'), modal = $('#modal'), main = $('#main');
+const octx = obj.getContext('2d'), fctx = frost.getContext('2d', {willReadFrequently: true});
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+$('#photo').src = CONFIG.photo;
+$('#ticks').innerHTML = '<i></i>'.repeat(8);
+
+const S = {screen: 'welcome', revealed: [false, false, false], traced: false, sound: false};
+const STAGE = {welcome: 1, request: 2, rubbing: 3, terms: 4, seal: 5, preserve: 6, sealTrace: 7, preserveTrace: 8};
+// 每一屏中间的粒子长什么样：shard 裂缝里的根系网络 / slab 被补平 / buried 补丁下面 / bloom 保留后长出新芽
+const SHAPE = {welcome: 'shard', request: 'shard', rubbing: 'shard', terms: 'shard', seal: 'slab', sealTrace: 'buried', preserve: 'bloom', preserveTrace: 'bloom'};
+// 磨砂层：frost 普通磨砂 / concrete 水泥补丁 / light 浅色
+const FROST = {request: 'frost', rubbing: 'frost', sealTrace: 'concrete', preserveTrace: 'light'};
+const isTrace = () => S.screen === 'sealTrace' || S.screen === 'preserveTrace';
+const rubbable = () => !!FROST[S.screen];
+const nRevealed = () => S.revealed.filter(Boolean).length;
+const allDone = () => isTrace() ? S.traced : nRevealed() === 3;
+
+/* ---------- 粒子 ---------- */
+const rnd = (a, b) => a + Math.random() * (b - a);
+const P = [];
+function sphereDir() { const u = rnd(-1, 1), t = rnd(0, Math.PI * 2), r = Math.sqrt(1 - u * u); return [r * Math.cos(t), u, r * Math.sin(t)]; }
+for (let i = 0; i < CONFIG.particles; i++) {           // 外壳：参差不齐的晶体状网络
+  const d = sphereDir();
+  const jag = 0.8 + 0.22 * Math.sin(3 * d[0] + 1.3) * Math.cos(4 * d[1]) + 0.12 * Math.sin(7 * d[2] + d[0] * 5);
+  const r = jag * rnd(0.92, 1.08), s = [d[0] * r, d[1] * r, d[2] * r * 0.9];
+  P.push({k: 'shell', shard: s, bloom: [s[0] * 1.1, s[1] * 1.08, s[2] * 1.1],
+    slab: [rnd(-1.25, 1.25), rnd(-0.1, 0.1) + 0.05, rnd(-0.5, 0.5)]});
+}
+for (let i = 0; i < 70; i++) {                         // 核心：发光的植物
+  const d = sphereDir(), r = Math.cbrt(Math.random()) * 0.3, s = [d[0] * r, d[1] * r + 0.05, d[2] * r];
+  P.push({k: 'core', shard: s, bloom: [s[0] * 1.5, s[1] * 1.5 - 0.05, s[2] * 1.5], slab: [s[0] * 2.5, 0.05 + s[1] * 0.2, s[2]]});
+}
+for (let i = 0; i < 90; i++) {                         // 新芽：只有“保留”之后才长出来
+  const c = i % 5, t = Math.floor(i / 5) / 17, x0 = (c - 2) * 0.22, ph = c * 1.7;
+  const hid = [rnd(-0.15, 0.15), rnd(-0.1, 0.1), rnd(-0.15, 0.15)];
+  P.push({k: 'sprout', shard: hid, slab: [hid[0], 0.05, hid[2]],
+    bloom: [x0 + Math.sin(t * 3 + ph) * 0.16, -0.62 - t * (0.75 + c % 2 * 0.25), Math.cos(t * 2 + ph) * 0.15]});
+}
+P.forEach(p => {
+  p.buried = p.k === 'sprout' ? p.shard : p.shard;
+  p.cur = p.shard.slice();
+  p.band = p.shard[1] < -1 / 3 ? 0 : p.shard[1] < 1 / 3 ? 1 : 2;
+  p.a = p.k === 'sprout' ? 0 : 1;
+});
+const LINKS = [];                                      // 每个点连到最近的两个点
+{
+  const shell = P.map((p, i) => i).filter(i => P[i].k !== 'sprout');
+  const seen = new Set();
+  shell.forEach(i => {
+    const a = P[i].shard, best = [];
+    shell.forEach(j => {
+      if (i === j || P[i].k !== P[j].k) return;
+      const b = P[j].shard, d = (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
+      best.push([d, j]);
+    });
+    best.sort((x, y) => x[0] - y[0]);
+    best.slice(0, 2).forEach(([d, j]) => { const key = i < j ? i + '-' + j : j + '-' + i; if (d < 0.12 && !seen.has(key)) { seen.add(key); LINKS.push([i, j]); } });
+  });
+  for (let i = 5; i < 90; i++) { const base = CONFIG.particles + 70 + i; LINKS.push([base - 5, base]); }
+}
+
+let OW = 0, OH = 0, dpr = 1, cx = 0, cy = 0, R = 100, rot = 0, tilt = 0.28, mx = 0, my = 0, glow = 0.7, grey = 0;
+const glowSprite = document.createElement('canvas');
+{ glowSprite.width = glowSprite.height = 64; const g = glowSprite.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(255,190,90,.9)'); gr.addColorStop(.35, 'rgba(255,160,60,.35)'); gr.addColorStop(1, 'rgba(255,150,50,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64); }
+
+function layout() {
+  const r = viz.getBoundingClientRect(), mobile = innerWidth <= 760;
+  dpr = Math.min(2, devicePixelRatio || 1);
+  OW = Math.max(1, Math.round(r.width * dpr)); OH = Math.max(1, Math.round(r.height * dpr));
+  obj.width = OW; obj.height = OH;
+  cx = r.width * (mobile ? 0.5 : 0.63); cy = r.height * (mobile ? 0.52 : 0.5);
+  R = mobile ? Math.min(r.width, r.height) * 0.3 : Math.min(r.width * 0.17, r.height * 0.3);
+  const s = Math.round(R * 2.5);
+  frost.style.left = (cx - s / 2) + 'px'; frost.style.top = (cy - s / 2) + 'px';
+  frost.style.width = frost.style.height = s + 'px';
+  frost.width = frost.height = Math.round(s * dpr);
+  paintFrost();
+  placeTags();
+}
+
+function frame(now) {
+  const dt = Math.min(0.05, (now - (frame.t || now)) / 1000); frame.t = now;
+  const shape = SHAPE[S.screen], k = reduced ? 1 : 1 - Math.exp(-dt * 3);
+  const gTarget = {shard: 0.75, slab: 0, buried: 0.12, bloom: 1}[shape];
+  glow += (gTarget - glow) * k; grey += ((shape === 'slab' || shape === 'buried' ? 1 : 0) - grey) * k;
+  if (!reduced) rot += dt * (shape === 'slab' ? 0.05 : 0.16);
+  const ry = rot + mx * 0.35, rx = tilt + my * 0.18;
+  const ca = Math.cos(ry), sa = Math.sin(ry), cb = Math.cos(rx), sb = Math.sin(rx);
+  octx.setTransform(dpr, 0, 0, dpr, 0, 0); octx.clearRect(0, 0, OW, OH);
+  // 外圈的细线，像参考里的“扫描环”
+  octx.strokeStyle = 'rgba(28,28,26,.07)'; octx.lineWidth = 1;
+  [1.45, 1.75].forEach(f => { octx.beginPath(); octx.arc(cx, cy, R * f, 0, 7); octx.stroke(); });
+  const pr = [];
+  for (const p of P) {
+    const t = p[shape];
+    for (let j = 0; j < 3; j++) p.cur[j] += (t[j] - p.cur[j]) * k;
+    p.a += ((p.k === 'sprout' ? (shape === 'bloom' ? 1 : 0) : 1) - p.a) * k;
+    const [x, y, z] = p.cur, x1 = x * ca + z * sa, z1 = -x * sa + z * ca, y2 = y * cb - z1 * sb, z2 = y * sb + z1 * cb;
+    const s = 3.2 / (3.2 + z2);
+    pr.push([cx + x1 * s * R, cy + y2 * s * R, z2]);
+  }
+  // 连线：分四档透明度一起画
+  const buckets = [[], [], [], []];
+  LINKS.forEach(([i, j], n) => {
+    if (shape === 'buried' && n % 5 < 3) return;          // 补丁下面：根被切断
+    if (shape === 'slab' && n % 3) return;                // 被补平：只留少量连线
+    const a = P[i].a * P[j].a; if (a < 0.05) return;
+    const depth = (pr[i][2] + pr[j][2]) / 2, lvl = Math.max(0, Math.min(3, Math.round((1 - depth) * 1.6)));
+    buckets[lvl].push(i, j);
+  });
+  buckets.forEach((b, lvl) => {
+    if (!b.length) return;
+    octx.strokeStyle = 'rgba(' + (grey > .5 ? '90,89,84' : '28,28,26') + ',' + (0.08 + lvl * 0.07) + ')'; octx.lineWidth = 0.7;
+    octx.beginPath();
+    for (let n = 0; n < b.length; n += 2) { octx.moveTo(pr[b[n]][0], pr[b[n]][1]); octx.lineTo(pr[b[n + 1]][0], pr[b[n + 1]][1]); }
+    octx.stroke();
+  });
+  // 点
+  const lit = S.screen === 'request' || S.screen === 'rubbing' || S.screen === 'terms';
+  P.forEach((p, i) => {
+    if (p.a < 0.05) return;
+    const [x, y, z] = pr[i], size = (1.6 - z * 0.5) * (p.k === 'core' ? 1.2 : 1);
+    if (p.k === 'core' || p.k === 'sprout' || (lit && S.revealed[p.band] && i % 3 === 0)) {
+      const g = (p.k === 'core' ? glow : p.k === 'sprout' ? glow * p.a : 0.6) * (1 - grey * 0.9);
+      if (g > 0.02) { octx.globalAlpha = g; const w = (p.k === 'core' ? 26 : 14) * (1 - z * 0.25); octx.drawImage(glowSprite, x - w / 2, y - w / 2, w, w); }
+      octx.globalAlpha = 1;
+      octx.fillStyle = grey > .5 ? '#8a8882' : (p.k === 'shell' ? '#c97a12' : '#fff3dc');
+    } else {
+      octx.fillStyle = grey > .5 ? 'rgba(110,108,102,.8)' : 'rgba(28,28,26,' + (0.45 + (1 - z) * 0.25) * p.a + ')';
+    }
+    octx.fillRect(x - size / 2, y - size / 2, size, size);
+  });
+  requestAnimationFrame(frame);
+}
+viz.addEventListener('pointermove', e => { const r = viz.getBoundingClientRect(); mx = (e.clientX - r.left) / r.width - 0.5; my = (e.clientY - r.top) / r.height - 0.5; });
+
+/* ---------- 磨砂层 ---------- */
+const BANDS = [0, 1 / 3, 2 / 3, 1];
+function grain(ctx, x, y, w, h, rgb, n) {
+  ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip(); ctx.lineWidth = dpr;
+  for (let i = 0; i < n; i++) {
+    const px = x + Math.random() * w, py = y + Math.random() * h, l = rnd(2, 8) * dpr;
+    ctx.strokeStyle = 'rgba(' + rgb + ',' + rnd(0.03, 0.11).toFixed(2) + ')';
+    ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + l, py - l * 0.35); ctx.stroke();
+  }
+  ctx.restore();
+}
+function paintFrost() {
+  const W = frost.width, H = frost.height, kind = FROST[S.screen];
+  fctx.globalCompositeOperation = 'source-over'; fctx.globalAlpha = 1; fctx.clearRect(0, 0, W, H);
+  if (!kind || (isTrace() && S.traced)) return;
+  const n = Math.round(W * H / (40 * dpr * dpr));
+  fctx.save(); fctx.beginPath();
+  if (fctx.roundRect) fctx.roundRect(0, 0, W, H, 20 * dpr); else fctx.rect(0, 0, W, H);
+  fctx.clip();
+  if (kind === 'frost') {
+    for (let i = 0; i < 3; i++) {
+      if (S.revealed[i]) continue;
+      const y = Math.floor(BANDS[i] * H), h = Math.ceil(BANDS[i + 1] * H) - y;
+      const g = fctx.createLinearGradient(0, y, W, y + h);
+      g.addColorStop(0, ['rgba(236,235,231,.94)', 'rgba(226,225,220,.94)', 'rgba(216,215,210,.94)'][i]);
+      g.addColorStop(1, ['rgba(222,221,216,.94)', 'rgba(214,213,208,.94)', 'rgba(204,203,198,.94)'][i]);
+      fctx.fillStyle = g; fctx.fillRect(0, y, W, h);
+      grain(fctx, 0, y, W, h, '60,58,52', n / 3);
+      if (i) { fctx.fillStyle = 'rgba(255,255,255,.7)'; fctx.fillRect(0, y, W, dpr); }
+    }
+  } else if (kind === 'concrete') {
+    fctx.fillStyle = '#a9a8a2'; fctx.fillRect(0, 0, W, H);
+    fctx.fillStyle = '#b6b5af'; fctx.fillRect(W * 0.25, 0, W * 0.5, H);
+    grain(fctx, 0, 0, W, H, '50,48,44', n);
+    fctx.fillStyle = '#8f8e88'; fctx.fillRect(0, H * 0.3, W, 2 * dpr); fctx.fillRect(0, H * 0.72, W, 3 * dpr);
+  } else {
+    fctx.fillStyle = 'rgba(232,231,227,.95)'; fctx.fillRect(0, 0, W, H);
+    grain(fctx, 0, 0, W, H, '60,58,52', n);
+  }
+  fctx.restore();
+}
+function dab(x, y, r) {
+  fctx.globalCompositeOperation = 'destination-out'; fctx.fillStyle = '#000';
+  fctx.beginPath(); fctx.arc(x, y, r * 0.55, 0, 7); fctx.fill();
+  for (let i = 0; i < 26; i++) {
+    const a = Math.random() * 7, d = r * Math.sqrt(Math.random()) * 1.1, s = rnd(0.8, 3) * dpr;
+    fctx.globalAlpha = rnd(0.5, 1); fctx.fillRect(x + Math.cos(a) * d, y + Math.sin(a) * d, s, s);
+  }
+  fctx.globalAlpha = 1; fctx.globalCompositeOperation = 'source-over';
+}
+function cleared(y0, y1) {
+  const W = frost.width, H = frost.height, a = Math.floor(y0 * H), b = Math.max(a + 1, Math.ceil(y1 * H));
+  const d = fctx.getImageData(0, a, W, b - a).data; let n = 0, c = 0;
+  for (let i = 3; i < d.length; i += 24) { n++; if (d[i] < 40) c++; }
+  return n ? c / n : 0;
+}
+function fade(y0, y1) {
+  const W = frost.width, H = frost.height, a = Math.floor(y0 * H), h = Math.ceil(y1 * H) - a, t0 = performance.now();
+  if (reduced) { fctx.clearRect(0, a, W, h); return; }
+  const step = now => {
+    const k = Math.min(1, (now - t0) / CONFIG.fadeMs);
+    fctx.globalCompositeOperation = 'destination-out'; fctx.fillStyle = 'rgba(0,0,0,' + (0.1 + k * 0.3) + ')';
+    fctx.fillRect(0, a, W, h); fctx.globalCompositeOperation = 'source-over';
+    if (k < 1) requestAnimationFrame(step); else fctx.clearRect(0, a, W, h);
+  };
+  requestAnimationFrame(step);
+}
+function revealBand(i) {
+  if (S.revealed[i]) return;
+  S.revealed[i] = true; fade(BANDS[i], BANDS[i + 1]);
+  if (S.screen === 'request') go('rubbing', true); else render(true);
+}
+function traceDone() { if (S.traced) return; S.traced = true; fade(0, 1); render(true); }
+function check() {
+  if (S.screen === 'request' || S.screen === 'rubbing') {
+    for (let i = 0; i < 3; i++) if (!S.revealed[i] && cleared(BANDS[i], BANDS[i + 1]) >= CONFIG.revealAt) revealBand(i);
+  } else if (isTrace() && !S.traced && cleared(0, 1) >= CONFIG.traceRevealAt) traceDone();
+}
+
+let down = false, last = null, brush = CONFIG.brush, checkT = 0;
+const fpt = e => { const r = frost.getBoundingClientRect(); return {x: (e.clientX - r.left) * dpr, y: (e.clientY - r.top) * dpr}; };
+frost.addEventListener('pointerdown', e => {
+  if (!rubbable()) return;
+  down = true; brush = e.pointerType === 'touch' ? CONFIG.brushTouch : CONFIG.brush;
+  try { frost.setPointerCapture(e.pointerId); } catch (err) {}
+  last = fpt(e); dab(last.x, last.y, brush / 2 * dpr); poke();
+});
+frost.addEventListener('pointermove', e => {
+  moveRing(e);
+  if (!down) return;
+  const p = fpt(e), dx = p.x - last.x, dy = p.y - last.y, dist = Math.hypot(dx, dy), step = Math.max(1, brush * dpr / 4);
+  if (dist < step) dab(p.x, p.y, brush / 2 * dpr);
+  else for (let t = step; t <= dist; t += step) dab(last.x + dx * t / dist, last.y + dy * t / dist, brush / 2 * dpr);
+  last = p; scrape(dist / dpr); poke();
+});
+frost.addEventListener('pointerleave', () => ring.classList.remove('on'));
+const up = () => { if (!down) return; down = false; check(); if (pendingReflection) reflection(); };
+frost.addEventListener('pointerup', up); frost.addEventListener('pointercancel', up);
+function moveRing(e) {
+  if (!rubbable() || allDone() || e.pointerType === 'touch') { ring.classList.remove('on'); return; }
+  const r = viz.getBoundingClientRect(), b = e.pointerType === 'touch' ? CONFIG.brushTouch : CONFIG.brush;
+  ring.style.width = ring.style.height = b + 'px';
+  ring.style.transform = 'translate(' + (e.clientX - r.left - b / 2) + 'px,' + (e.clientY - r.top - b / 2) + 'px)';
+  ring.classList.add('on');
+}
+function poke() { armHint(); const now = performance.now(); if (now - checkT > 180) { checkT = now; check(); } }
+frost.addEventListener('keydown', e => {
+  if ((e.key !== 'Enter' && e.key !== ' ') || !rubbable()) return;
+  e.preventDefault();
+  if (isTrace()) traceDone(); else { const i = S.revealed.indexOf(false); if (i > -1) revealBand(i); }
+});
+
+/* ---------- 5 秒没动作时的提示 ---------- */
+let hintT;
+function armHint() {
+  clearTimeout(hintT); hint.classList.remove('on');
+  if (!rubbable() || allDone()) return;
+  hintT = setTimeout(() => { if (rubbable() && !allDone() && !down && modal.hidden) hint.classList.add('on'); }, CONFIG.idleHintMs);
+}
+
+/* ---------- 摩擦声（默认静音） ---------- */
+let ac = null, gain = null;
+function initAudio() {
+  try {
+    ac = new (window.AudioContext || window.webkitAudioContext)();
+    const buf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    const src = ac.createBufferSource(); src.buffer = buf; src.loop = true;
+    const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2400; bp.Q.value = 0.6;
+    gain = ac.createGain(); gain.gain.value = 0;
+    src.connect(bp); bp.connect(gain); gain.connect(ac.destination); src.start();
+  } catch (err) { ac = null; }
+}
+function scrape(px) {
+  if (!S.sound || !ac) return;
+  const t = ac.currentTime; gain.gain.cancelScheduledValues(t);
+  gain.gain.setTargetAtTime(Math.min(0.2, px * 0.012), t, 0.01); gain.gain.setTargetAtTime(0, t + 0.06, 0.05);
+}
+$('#sound').addEventListener('click', e => {
+  S.sound = !S.sound;
+  if (S.sound && !ac) initAudio();
+  if (ac && ac.state === 'suspended') ac.resume().catch(() => {});
+  e.currentTarget.setAttribute('aria-pressed', S.sound);
+  e.currentTarget.textContent = S.sound ? 'Sound on' : 'Sound off';
+});
+
+/* ---------- 弹窗 ---------- */
+let modalOpts = null;
+function openModal(o) {
+  modalOpts = o;
+  $('#m-tag').textContent = o.tag; $('#m-title').textContent = o.title; $('#m-text').textContent = o.text;
+  $('#m-pri').textContent = o.pri[0]; $('#m-sec').textContent = o.sec[0];
+  const link = $('#m-link'); link.hidden = !o.link; if (o.link) link.textContent = o.link[0];
+  modal.hidden = false; main.inert = true; clearTimeout(hintT); hint.classList.remove('on');
+  requestAnimationFrame(() => requestAnimationFrame(() => modal.classList.add('open')));
+  $('#m-pri').focus();
+}
+function closeModal(then) {
+  if (modal.hidden) { then && then(); return; }
+  modal.classList.remove('open');
+  setTimeout(() => { modal.hidden = true; main.inert = false; modalOpts = null; then && then(); }, reduced ? 0 : 200);
+}
+$('#m-pri').addEventListener('click', () => closeModal(modalOpts && modalOpts.pri[1]));
+$('#m-sec').addEventListener('click', () => closeModal(modalOpts && modalOpts.sec[1]));
+$('#m-link').addEventListener('click', () => closeModal(modalOpts && modalOpts.link && modalOpts.link[1]));
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && modalOpts && modalOpts.esc) closeModal(); });
+
+// 弹窗 01：进入 02 时出现；“先看条款”故意做得不显眼，模仿真实 Cookie 弹窗
+function popupRequest() {
+  if (S.screen !== 'request') return;
+  openModal({tag: '01 / Initial request', title: 'We value your habitat.',
+    text: 'We would like to repair the opening currently occupied by urban vegetation.',
+    pri: ['Seal crack', trySeal], sec: ['Preserve crack', () => go('preserve')], link: ['Read the terms first', pulse]});
+}
+// 弹窗 02：还没读完条款就点“封补”
+function trySeal() {
+  if (nRevealed() === 3) return go('seal');
+  openModal({tag: '02 / Reveal terms', title: 'Before you agree…',
+    text: 'The crack gives access to growing space, moisture and other possible occupants. You have read ' + nRevealed() + ' of 3 terms.',
+    pri: ['Read the terms', () => { go('rubbing'); pulse(); }], sec: ['Seal anyway', () => go('seal')], esc: true});
+}
+// 弹窗 03：在 07 / 08 停留 5 秒
+let reflT, pendingReflection = false;
+function reflection() {
+  if (!isTrace() || !modal.hidden) return;
+  if (down) { pendingReflection = true; return; }
+  pendingReflection = false;
+  openModal({tag: '03 / Reflection', title: 'Who gave consent?',
+    text: 'Your decision has changed the conditions of this site. Nobody who lives in the crack was asked.',
+    pri: ['Look again', null], sec: ['Restart', restart], esc: true});
+}
+function pulse() { frost.classList.remove('pulse'); void frost.offsetWidth; frost.classList.add('pulse'); frost.focus({preventScroll: true}); }
+
+/* ---------- 浮在粒子旁边的标签 ---------- */
+function placeTags() {
+  const sc = S.screen, t = [];
+  const at = (fx, fy, html, cls) => t.push('<span class="tag ' + (cls || '') + '" style="left:' + (cx + R * fx) + 'px;top:' + (cy + R * fy) + 'px">' + html + '</span>');
+  const pos = [[0.95, -0.72], [1.18, 0], [0.95, 0.74]];
+  if (sc === 'request' || sc === 'rubbing') {
+    if (!nRevealed()) t.push('<p class="note" style="left:' + cx + 'px;top:' + cy + 'px"><b>Wipe to reveal</b>Click and drag on the surface</p>');
+    TERMS.forEach((x, i) => { if (S.revealed[i]) at(pos[i][0], pos[i][1], x.label); });
+  }
+  if (sc === 'terms') TERMS.forEach((x, i) => at(pos[i][0], pos[i][1], x.label));
+  if (sc === 'welcome') at(0.95, -0.8, 'Site 001');
+  if (sc === 'seal') at(1.1, -0.3, 'Patched area · simulation', 'dark');
+  if (sc === 'sealTrace') {
+    if (!S.traced) t.push('<p class="note" style="left:' + cx + 'px;top:' + cy + 'px"><b>Wipe the patch</b>See what is underneath</p>');
+    else { at(0.95, -0.5, 'Roots · cut'); at(0.95, 0.6, 'Ant nest · buried'); at(-0.7, 1.32, 'Trace 001 · space no longer open', 'dark'); }
+  }
+  if (sc === 'preserve') at(1.05, -0.4, 'Habitat retained');
+  if (sc === 'preserveTrace') {
+    if (!S.traced) t.push('<p class="note" style="left:' + cx + 'px;top:' + cy + 'px"><b>Wipe the surface</b>See what your choice left</p>');
+    else { at(0.6, -1.45, 'New sprouts'); at(1.1, -0.35, 'Maintenance fee · £120 / year'); at(1.05, 0.7, 'Trip hazard', 'warn'); at(-0.7, 1.32, 'Trace 001 · space remains open', 'dark'); }
+  }
+  tags.innerHTML = t.join('');
+  const vw = viz.clientWidth;                            // 标签不超出画面右边
+  tags.querySelectorAll('.tag').forEach(el => { const over = el.offsetLeft - 8 + el.offsetWidth - (vw - 10); if (over > 0) el.style.left = (el.offsetLeft - over) + 'px'; });
+  $('.record').hidden = sc !== 'welcome';                // 现场照片只在开场出现
+  hint.style.left = cx + 'px'; hint.style.top = (cy + R * 0.25) + 'px';
+}
+
+/* ---------- 左侧每一屏的文字 ---------- */
+const B = (cls, act, label, off) => '<button class="btn ' + cls + '" data-act="' + act + '"' + (off ? ' disabled' : '') + '>' + label + '</button>';
+let lastCount = 0;
+function countLine() {
+  const n = nRevealed(), pop = n !== lastCount ? ' pop' : ''; lastCount = n;
+  return n === 3 ? '<p class="count done' + pop + '"><b>All terms revealed</b></p>'
+                 : '<p class="count' + pop + '">Revealed <b class="' + (n ? 'on' : '') + '">' + n + '</b> / 3</p>';
+}
+const VIEWS = {
+  welcome: () => '<p class="eyebrow">A non-human consent experiment</p><h1 tabindex="-1">Your defect is my home.</h1>' +
+    '<p class="lead">A crack in the pavement is a fault to one system and a place to live for another. Before you repair it, consider who is already there.</p>' +
+    '<p class="prompt">You are the decision maker.</p><div class="row">' + B('pri', 'enter', 'Enter site') + '</div>',
+  request: () => '<p class="eyebrow">Request 001 · Maintenance</p><h1 tabindex="-1">We value your habitat.</h1>' +
+    '<p class="lead">This city uses land, water and materials to maintain its infrastructure. Repairing this crack may change the habitat of its current occupants.</p>' +
+    '<p class="prompt">Do you consent to sealing this crack?</p><div class="row">' + B('pri', 'seal', 'Seal crack') + B('sec', 'preserve', 'Preserve crack') + B('sec', 'reveal', 'Reveal terms') + '</div>',
+  rubbing: () => {
+    const n = nRevealed(), left = TERMS.filter((t, i) => !S.revealed[i]).map(t => t.label).join(' · ');
+    return '<p class="eyebrow">Terms · 0' + n + ' of 03</p><h1 tabindex="-1">What is hidden in this crack?</h1>' +
+      (n ? TERMS.map((t, i) => S.revealed[i] ? '<div class="term"><h3>' + t.label + '</h3><p>' + t.long + '</p></div>' : '').join('')
+         : '<p class="lead">Wipe the frosted surface. Each layer you lift reveals one term.</p>') +
+      (n < 3 ? '<div class="left"><p>Still covered: ' + left + '</p></div>' : '') +
+      countLine() + '<div class="row">' + B('pri', 'agree', 'I have read the terms', n < 3) + B('sec', 'back', 'Back') + '</div>';
+  },
+  terms: () => '<p class="eyebrow">Terms · 03 of 03</p><h1 tabindex="-1">Who is already here?</h1>' +
+    TERMS.map(t => '<div class="term"><h3>' + t.label + '</h3><p>' + t.short + '</p></div>').join('') +
+    '<p class="prompt">Now make your decision.</p><div class="row">' + B('pri', 'seal', 'Seal crack') + B('sec', 'preserve', 'Preserve crack') + '</div>',
+  seal: () => '<p class="eyebrow">Decision recorded · Seal</p><h1 tabindex="-1">Repair authorised.</h1>' +
+    '<p class="lead">You chose to seal the gap. The system has simulated a repaired surface. Wipe the same place again to discover the trace left by your decision.</p>' +
+    '<p class="status">Maintenance: complete · Habitat: changed</p><div class="row">' + B('pri', 'traceSeal', 'Wipe the trace') + B('sec', 'reconsider', 'Reconsider') + '</div>',
+  preserve: () => '<p class="eyebrow">Decision recorded · Preserve</p><h1 tabindex="-1">Repair declined.</h1>' +
+    '<p class="lead">You chose to retain the opening. In this speculative system, the maintenance request is suspended. Wipe the same place again to see the remaining trace.</p>' +
+    '<p class="status on">Maintenance: paused · Habitat: retained</p><div class="row">' + B('pri', 'tracePreserve', 'Wipe the trace') + B('sec', 'reconsider', 'Reconsider') + '</div>',
+  sealTrace: () => '<p class="eyebrow">Habitat record · 001-A</p><h1 tabindex="-1">The crack is gone.</h1>' +
+    (S.traced
+      ? '<p class="lead">The repair removes the opening that supported this plant. The trace is a record of an intervention, not a prediction of what will happen to every real plant.</p>' +
+        '<p class="verdict">Congratulations, you cleared an obstacle from the pavement! (You also buried their home.)</p><p class="prompt">Who was asked before the space changed?</p>'
+      : '<p class="lead">Wipe the patch to see what is underneath it.</p>') +
+    '<div class="row">' + B('pri', 'tracePreserve', 'Try another choice') + B('sec', 'restart', 'Restart') + '</div>',
+  preserveTrace: () => '<p class="eyebrow">Habitat record · 001-B</p><h1 tabindex="-1">The crack remains.</h1>' +
+    (S.traced
+      ? '<p class="lead">The opening remains available in this imagined maintenance system. Preservation is not a universal answer; it makes a different relationship visible.</p>' +
+        '<p class="verdict">They seem to like you more. (Please keep paying the maintenance fee!)</p><p class="prompt">Who gets to define a defect?</p>'
+      : '<p class="lead">Wipe the surface to see what your choice left behind.</p>') +
+    '<div class="row">' + B('pri', 'traceSeal', 'Try another choice') + B('sec', 'restart', 'Restart') + '</div>'
+};
+
+/* ---------- 按钮去哪里（对应交互说明的流程表） ---------- */
+const ACT = {
+  enter: () => { go('request'); setTimeout(popupRequest, reduced ? 0 : 500); },
+  seal: trySeal,
+  preserve: () => go('preserve'),
+  reveal: () => { go('rubbing'); pulse(); },
+  agree: () => go('terms'),
+  back: () => go('request'),
+  traceSeal: () => go('sealTrace'),
+  tracePreserve: () => go('preserveTrace'),
+  reconsider: () => go('terms'),
+  restart: () => restart()
+};
+panel.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b && !b.disabled && ACT[b.dataset.act]) ACT[b.dataset.act](); });
+
+function render(keepFocus, animate) {
+  const n = STAGE[S.screen];
+  $('#stage-no').textContent = '0' + n + ' / 08';
+  document.querySelectorAll('#ticks i').forEach((t, i) => t.classList.toggle('on', i < n));
+  document.querySelectorAll('#phases span').forEach((t, i) => t.classList.toggle('on', i === [0, 0, 1, 1, 2, 2, 3, 3][n - 1]));
+  panel.innerHTML = VIEWS[S.screen]();
+  if (animate) { panel.classList.remove('enter'); void panel.offsetWidth; panel.classList.add('enter'); }
+  viz.classList.toggle('rub', rubbable() && !allDone());
+  placeTags();
+  if (!keepFocus) { const h = panel.querySelector('h1'); if (h) h.focus({preventScroll: true}); }
+}
+function go(sc, keepFocus) {
+  const prevFrost = FROST[S.screen], prev = S.screen;
+  if (sc === 'terms') S.revealed = [true, true, true];
+  if (sc === 'sealTrace' || sc === 'preserveTrace') S.traced = false;
+  S.screen = sc; clearTimeout(reflT); pendingReflection = false;
+  if (FROST[sc] !== prevFrost || (prev !== sc && isTrace())) paintFrost();
+  render(keepFocus, true); armHint();
+  if (isTrace()) reflT = setTimeout(reflection, CONFIG.reflectionMs);
+  if (!keepFocus && innerWidth <= 760) scrollTo({top: 0, behavior: reduced ? 'auto' : 'smooth'});
+}
+function restart() { S.revealed = [false, false, false]; S.traced = false; lastCount = 0; closeModal(() => go('welcome')); }
+
+let lastW = 0;
+const ro = new ResizeObserver(() => { const w = viz.clientWidth + 'x' + viz.clientHeight; if (w !== lastW) { lastW = w; layout(); } });
+ro.observe(viz);
+layout(); render(true, true); requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
